@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ESP32 Buzzer + Vibration Test</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #111827;
+      --text: #e5e7eb;
+      --accent: #38bdf8;
+      --accent-strong: #0ea5e9;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", sans-serif;
+      background: radial-gradient(circle at 20% 20%, #1f2937, #0b1224 60%), var(--bg);
+      color: var(--text);
+      display: flex;
+      min-height: 100vh;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .card {
+      width: min(480px, 100%);
+      background: var(--panel);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 16px;
+      padding: 24px;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+    }
+    h1 {
+      margin: 0 0 12px;
+      font-size: 24px;
+      letter-spacing: 0.02em;
+    }
+    p { margin: 0 0 16px; color: #cbd5e1; line-height: 1.5; }
+    button {
+      width: 100%;
+      border: none;
+      border-radius: 12px;
+      padding: 14px 16px;
+      font-size: 16px;
+      font-weight: 600;
+      color: #0b1224;
+      cursor: pointer;
+      transition: transform 120ms ease, box-shadow 120ms ease, background 120ms ease;
+    }
+    button:disabled { cursor: not-allowed; opacity: 0.5; }
+    .connect { background: var(--accent); box-shadow: 0 8px 20px rgba(56, 189, 248, 0.35); }
+    .connect:hover { background: var(--accent-strong); transform: translateY(-1px); }
+    .start { background: #22c55e; box-shadow: 0 8px 20px rgba(34, 197, 94, 0.35); }
+    .stop { background: var(--danger); box-shadow: 0 8px 20px rgba(239, 68, 68, 0.35); }
+    .row { display: grid; gap: 12px; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.12);
+      color: var(--text);
+      font-size: 14px;
+      margin-bottom: 12px;
+    }
+    .status-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 999px;
+      background: #ef4444;
+    }
+    .status-dot.on { background: #22c55e; box-shadow: 0 0 0 6px rgba(34, 197, 94, 0.15); }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="badge"><span class="status-dot" id="status-dot"></span><span id="status">Disconnected</span></div>
+    <h1>ESP32 Buzz + Vibe</h1>
+    <p>
+      Connect over Bluetooth LE, then start or stop the long on/off pattern. Commands send a single byte:
+      <strong>"1"</strong> to start, <strong>"0"</strong> to stop.
+    </p>
+    <div class="row" style="margin-bottom:12px;">
+      <button class="connect" id="connect">Connect</button>
+    </div>
+    <div class="row">
+      <button class="start" id="start" disabled>Start Pattern</button>
+      <button class="stop" id="stop" disabled>Stop Pattern</button>
+    </div>
+  </div>
+
+  <script>
+    const SERVICE_UUID = "12345678-1234-5678-1234-56789abcdef0";
+    const CHAR_UUID = "12345678-1234-5678-1234-56789abcdef1";
+
+    const connectBtn = document.getElementById("connect");
+    const startBtn = document.getElementById("start");
+    const stopBtn = document.getElementById("stop");
+    const statusEl = document.getElementById("status");
+    const statusDot = document.getElementById("status-dot");
+
+    let characteristic;
+
+    function setConnected(connected) {
+      statusEl.textContent = connected ? "Connected" : "Disconnected";
+      statusDot.classList.toggle("on", connected);
+      startBtn.disabled = !connected;
+      stopBtn.disabled = !connected;
+    }
+
+    async function connect() {
+      try {
+        const device = await navigator.bluetooth.requestDevice({
+          filters: [{ services: [SERVICE_UUID] }],
+        });
+        const server = await device.gatt.connect();
+        const service = await server.getPrimaryService(SERVICE_UUID);
+        characteristic = await service.getCharacteristic(CHAR_UUID);
+        setConnected(true);
+
+        device.addEventListener("gattserverdisconnected", () => setConnected(false));
+      } catch (err) {
+        console.error(err);
+        alert("Connection failed: " + err.message);
+      }
+    }
+
+    async function sendCommand(byteValue) {
+      if (!characteristic) return;
+      try {
+        await characteristic.writeValue(new Uint8Array([byteValue]));
+      } catch (err) {
+        console.error(err);
+        alert("Send failed: " + err.message);
+      }
+    }
+
+    connectBtn.addEventListener("click", connect);
+    startBtn.addEventListener("click", () => sendCommand(49)); // '1'
+    stopBtn.addEventListener("click", () => sendCommand(48));  // '0'
+  </script>
+</body>
+</html>

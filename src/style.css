@@ -1,0 +1,20 @@
+@import 'mapbox-gl/dist/mapbox-gl.css';
+@import '@fortawesome/fontawesome-free/css/all.min.css';
+
+@import "tailwindcss";
+
+/* Core Ionic CSS */
+@import '@ionic/vue/css/core.css';
+
+/* Basic Ionic CSS */
+@import '@ionic/vue/css/normalize.css';
+@import '@ionic/vue/css/structure.css';
+@import '@ionic/vue/css/typography.css';
+
+/* Optional Ionic CSS */
+@import '@ionic/vue/css/padding.css';
+@import '@ionic/vue/css/float-elements.css';
+@import '@ionic/vue/css/text-alignment.css';
+@import '@ionic/vue/css/text-transformation.css';
+@import '@ionic/vue/css/flex-utils.css';
+@import '@ionic/vue/css/display.css';

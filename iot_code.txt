@@ -1,0 +1,162 @@
+#include <Arduino.h>
+#include <BLEDevice.h>
+#include <BLEServer.h>
+#include <BLEUtils.h>
+#include "esp_task_wdt.h"
+
+// Hardware pins
+constexpr int BUZZER_PIN = 11;
+constexpr int VIBRATION_PIN = 1;
+constexpr int LED_PIN = 3; // onboard LED on ESP32 Dev Module
+constexpr int BUTTON_PIN = 12; // stop button
+
+// BLE configuration
+constexpr char DEVICE_NAME[] = "ESP32-S3-Buzzer-Vibe";
+constexpr char SERVICE_UUID[] = "12345678-1234-5678-1234-56789abcdef0";
+constexpr char COMMAND_CHAR_UUID[] = "12345678-1234-5678-1234-56789abcdef1";
+
+// Pattern configuration (long on, pause, repeat)
+constexpr uint32_t ON_MS = 800;
+constexpr uint32_t OFF_MS = 400;
+
+struct PatternState {
+  bool active = false;
+  bool outputHigh = false;
+  uint32_t lastToggleMs = 0;
+} pattern;
+
+BLECharacteristic *commandCharacteristic = nullptr;
+
+void setOutputs(bool high) {
+  digitalWrite(BUZZER_PIN, high ? HIGH : LOW);
+  digitalWrite(VIBRATION_PIN, high ? HIGH : LOW);
+  digitalWrite(LED_PIN, high ? HIGH : LOW);
+}
+
+void quickTrigger() {
+  for (int i = 0; i < 2; i++) {
+    setOutputs(true);
+    delay(150);
+    setOutputs(false);
+    delay(100);
+  }
+  digitalWrite(LED_PIN, HIGH); // Restore LED ON state
+}
+
+void stopPattern() {
+  pattern.active = false;
+  pattern.outputHigh = false;
+  setOutputs(false);
+  digitalWrite(LED_PIN, HIGH); // Turn LED back ON when idle
+}
+
+class CommandCallbacks : public BLECharacteristicCallbacks {
+  void onWrite(BLECharacteristic *characteristic) override {
+    std::string value = characteristic->getValue();
+    if (value.empty()) {
+      return;
+    }
+
+    const char cmd = value[0];
+    if (cmd == '1') {
+      Serial.println("[BLE] Start command received - activating pattern");
+      pattern.active = true;
+      pattern.outputHigh = true;
+      pattern.lastToggleMs = millis();
+      setOutputs(true);
+    } else if (cmd == '0') {
+      Serial.println("[BLE] Stop command received - deactivating pattern");
+      stopPattern();
+    }
+  }
+};
+
+class ServerCallbacks : public BLEServerCallbacks {
+  void onConnect(BLEServer* server) override {
+    Serial.println("[BLE] Client connected!");
+    quickTrigger();
+  }
+  
+  void onDisconnect(BLEServer* server) override {
+    Serial.println("[BLE] Client disconnected");
+  }
+};
+
+void setupOutputs() {
+  pinMode(BUZZER_PIN, OUTPUT);
+  pinMode(VIBRATION_PIN, OUTPUT);
+  pinMode(LED_PIN, OUTPUT);
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
+  setOutputs(false);
+  digitalWrite(LED_PIN, HIGH); // LED ON by default
+}
+
+void setupBle() {
+  Serial.println("[1/6] Initializing BLE device...");
+  delay(100);
+  BLEDevice::init(DEVICE_NAME);
+  
+  Serial.println("[2/6] Creating BLE server...");
+  delay(100);
+  BLEServer *server = BLEDevice::createServer();
+  server->setCallbacks(new ServerCallbacks());
+  
+  Serial.println("[3/6] Creating BLE service...");
+  delay(100);
+  BLEService *service = server->createService(SERVICE_UUID);
+
+  Serial.println("[4/6] Creating characteristic...");
+  delay(100);
+  commandCharacteristic = service->createCharacteristic(
+      COMMAND_CHAR_UUID,
+      BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_WRITE);
+
+  Serial.println("[5/6] Setting callbacks and starting service...");
+  delay(100);
+  commandCharacteristic->setCallbacks(new CommandCallbacks());
+  commandCharacteristic->setValue("Send 1 to start, 0 to stop");
+  service->start();
+  
+  Serial.println("[6/6] Starting advertising...");
+  delay(100);
+  BLEAdvertising *advertising = BLEDevice::getAdvertising();
+  advertising->addServiceUUID(SERVICE_UUID);
+  advertising->setScanResponse(true);
+  advertising->start();
+  Serial.println("BLE setup complete!");
+}
+
+void setup() {
+  Serial.begin(115200);
+  Serial.println("\n===== ESP32 Buzzer/Vibe Controller =====");
+  Serial.println("Initializing outputs...");
+  setupOutputs();
+  Serial.println("Starting BLE server...");
+  setupBle();
+  Serial.println("Ready! Waiting for BLE connection...");
+  Serial.printf("Device name: %s\n", DEVICE_NAME);
+  Serial.println("Testing outputs (2 quick pulses)...");
+  quickTrigger();
+}
+
+void loop() {
+  // Check button press (active LOW with pullup)
+  if (digitalRead(BUTTON_PIN) == LOW && pattern.active) {
+    Serial.println("[Button] Stop button pressed");
+    stopPattern();
+    delay(300); // Simple debounce
+    return;
+  }
+
+  if (!pattern.active) {
+    return;
+  }
+
+  const uint32_t now = millis();
+  const uint32_t interval = pattern.outputHigh ? ON_MS : OFF_MS;
+  if (now - pattern.lastToggleMs >= interval) {
+    pattern.outputHigh = !pattern.outputHigh;
+    pattern.lastToggleMs = now;
+    setOutputs(pattern.outputHigh);
+  }
+}
